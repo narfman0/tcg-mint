@@ -372,3 +372,14 @@ def test_stamp_follows_the_printing(card, art):
                                                        dict(name="B", type_line="Instant", mana_cost="", oracle_text="y")]),
                             symbols=NoSymbols(), art_url="file://" + art)
     assert '<div class="card split stamped stamp-oval design-m15 rarity-rare kind-U">' in html  # in the portrait foot
+
+
+def test_hint_layout_builds_its_columns():
+    from mint import render, sets
+    st = sets.from_dict({"code": "KIN", "cards": {"Kinnan": {}, "Mulldrifter": {}, "Oko": {"board": "sideboard"}},
+                         "hints": {"Swaps": {"main": ["Mulldrifter"], "note": "All in."}}})
+    rec = render.hint_record(st, "Swaps", {"artist": "A", "color_identity": ["G", "U"]})
+    assert frame.layout_of(rec) == "hint" and rec["collector_number"] == "S1"
+    body = frame.body_html(rec, None, "hint", None, "")
+    assert '<div class="swap">' in body and "<li>Oko</li>" in body and "<li>Mulldrifter</li>" in body
+    assert "more powerful" in body and "less powerful" in body and 'class="foot">All in.' in body

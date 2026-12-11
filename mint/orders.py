@@ -101,7 +101,7 @@ class Order:
         e = self.entry(st.code)
         if e is None:
             return []
-        return [n for n in st.names() for _ in range(e.count(n))]
+        return [n for n in st.printed() for _ in range(e.count(n))]
 
     def parts(self, loaded):
         """[(SetFile, [name ...])] for export.export_union: the sets in the order they were added,

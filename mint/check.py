@@ -98,7 +98,16 @@ def check_set(ws, cards, art, st):
         others = [v for v in art.variants(card)]
         if others:
             notes.append(f"{len(others)} variant(s)")
+        if entry.board:
+            notes.insert(0, entry.board)
         print(f"  {entry.number or '-':>3} {card['name']:36} {' | '.join(notes)}")
+    for name in st.hints:  # sets.from_dict already refused a column naming a card the set lacks
+        side, main = st.hint_columns(name)
+        notes = [f"hint: {len(side)} sideboard / {len(main)} main", f"art: {st.source_of(name)}"]
+        if len(side) != len(main):
+            notes.append(f"warn: the columns differ by {abs(len(side) - len(main))}, so a full swap "
+                         f"changes the deck's size")
+        print(f"  S{st.hint_number(name):<2} {name:36} {' | '.join(notes)}")
     return problems
 
 

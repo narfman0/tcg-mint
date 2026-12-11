@@ -19,9 +19,18 @@
                       "subject": "what the picture is of", "printing": "rvr:40",
                       "base": "<variant hash>", "pose": "<variant hash>", "seed": 123,
                       "pick": "<variant hash>", "motion": "what moves in this card's clip",
-                      "design": "fullart", "render": "BLS1-001_Card_Name-1a2b3c4d.png"}
+                      "design": "fullart", "render": "BLS1-001_Card_Name-1a2b3c4d.png",
+                      "board": "sideboard"}
+      },
+      "hints": {                           cards that are not Magic cards: a note kept with the deck (Hint below)
+        "Kinnan's Sideboard": {"main": ["Mulldrifter", ...], "type": "Hint — Bracket 2 ⇄ Bracket 4",
+                               "note": "All 18 in: Bracket 4."}
       }
     }
+
+A card whose `board` is "sideboard" is kept with the deck to swap in, as on
+Moxfield (`mint newset` reads a decklist's "# Sideboard" section): it is
+rendered, restyled and printed like any other card, and a hint names it.
 
 A .css file with the same stem (sets/bls1.css) is injected after the frame's
 own rules, for the set's identity. Unknown keys are errors -- a typo in a
@@ -284,6 +293,26 @@ class CardEntry:
     render: str | None = None        # the render this card prints as, by file name, instead of its newest
     motion: str | None = None        # animate: what moves in this card's clip, in place of the motion prompt
     design: str | None = None        # this card's frame design (frame.DESIGNS or "auto"), instead of the set's
+    board: str | None = None         # "sideboard": kept with the deck to swap in, not one of its cards (BOARDS)
+
+
+BOARDS = ("sideboard",)
+
+
+@dataclass
+class Hint:
+    """A hint card: not a Magic card but a note printed in the set's frame and kept with the deck --
+    which sideboard cards swap with which main-deck ones, in two alphabetical columns. It renders,
+    prints and exports with the set, numbered S1, S2, ... after it (render.render_hint)."""
+    main: list = field(default_factory=list)   # the right column: the main-deck cards the sideboard swaps with
+    sideboard: list | None = None              # the left column; default every card whose board is "sideboard"
+    sideboard_note: str = "more powerful"      # what each column's heading says of its cards
+    main_note: str = "less powerful"
+    type: str = "Hint — Sideboard"             # the type line
+    note: str | None = None                    # one line under the columns
+    art: str | None = None                     # the set card whose picture it shows (its styled art when
+                                               # styled); default card 1, the commander
+    number: int | None = None                  # S<number>; default its place among the set's hints
 
 
 @dataclass
@@ -300,6 +329,7 @@ class SetFile:
     base: str | None = None                    # every card's restyle base unless its entry says: hash or label
     design: str | None = None                  # every card's frame design unless its entry says; None = m15
     cards: dict = field(default_factory=dict)  # name -> CardEntry, in collector order
+    hints: dict = field(default_factory=dict)  # name -> Hint, printed after the cards
     # not part of the file
     path: Path | None = field(default=None, compare=False)
     css: str = field(default="", compare=False)
@@ -311,6 +341,32 @@ class SetFile:
 
     def names(self):
         return list(self.cards)
+
+    def printed(self):
+        """What a print run or an export of the whole set prints: its cards, then its hints."""
+        return list(self.cards) + list(self.hints)
+
+    def board(self, name):
+        """The names of the cards in this board ("sideboard"), or of the main deck (None), in set order."""
+        return [n for n, e in self.cards.items() if e.board == name]
+
+    def hint_number(self, name):
+        """A hint's number, S<n> on the card: its own, else its place among the set's hints."""
+        h = self.hints[name]
+        return h.number or list(self.hints).index(name) + 1
+
+    def hint_columns(self, name):
+        """A hint's two columns, (sideboard names, main names), each alphabetical."""
+        h = self.hints[name]
+        side = h.sideboard if h.sideboard is not None else self.board("sideboard")
+        return sorted(side, key=str.casefold), sorted(h.main, key=str.casefold)
+
+    def source_of(self, name):
+        """The set card whose record and picture `name` renders from: itself, or a hint's art card."""
+        h = self.hints.get(name)
+        if h is None:
+            return name
+        return h.art or next(iter(self.cards), name)
 
     def position(self, name):
         return list(self.cards).index(name) if name in self.cards else 0
@@ -498,6 +554,9 @@ class SetFile:
         if self.back is not None:
             d["back"] = _slim(dataclasses.asdict(self.back), Back)
         d["cards"] = {n: {k: v for k, v in dataclasses.asdict(e).items() if v is not None} for n, e in self.cards.items()}
+        if self.hints:
+            d["hints"] = {n: {k: v for k, v in _slim(dataclasses.asdict(h), Hint, ("main",)).items() if v is not None}
+                          for n, h in self.hints.items()}
         return d
 
 
@@ -577,6 +636,7 @@ def from_dict(d, where="set"):
     frame = d.pop("frame", None)
     back = d.pop("back", None)
     cards = d.pop("cards", {})
+    hints = d.pop("hints", {})
     st = _build(SetFile, d, where)
     if frame is not None:
         st.frame = _build(Frame, frame, f"{where}: frame")
@@ -602,6 +662,24 @@ def from_dict(d, where="set"):
         if e.render is not None and ("/" in e.render or not e.render.endswith(".png")):
             raise SetError(f"{where}: cards[{n!r}]: render should be a render's file name under out/, not {e.render!r}")
         _check_design(e.design, f"{where}: cards[{n!r}]")
+        if e.board is not None and e.board not in BOARDS:
+            raise SetError(f"{where}: cards[{n!r}]: board must be one of {', '.join(BOARDS)}, not {e.board!r}")
+    if not isinstance(hints, dict):
+        raise SetError(f"{where}: hints must be an object of name -> hint")
+    st.hints = {n: _build(Hint, h or {}, f"{where}: hints[{n!r}]") for n, h in hints.items()}
+    for n, h in st.hints.items():
+        w = f"{where}: hints[{n!r}]"
+        if n in st.cards:
+            raise SetError(f"{w}: a hint cannot share its name with a card in the set")
+        side, main = st.hint_columns(n)
+        for c in main:
+            if c not in st.cards or st.cards[c].board is not None:
+                raise SetError(f"{w}: main names {c!r}, which is not a main-deck card of the set")
+        for c in side:
+            if c not in st.cards or st.cards[c].board != "sideboard":
+                raise SetError(f"{w}: sideboard names {c!r}, which is not a sideboard card of the set")
+        if h.art is not None and h.art not in st.cards:
+            raise SetError(f"{w}: art names {h.art!r}, which is not a card in the set")
     return st
 
 

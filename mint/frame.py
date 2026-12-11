@@ -396,7 +396,7 @@ SCAN_CUT = {
 ART_FIT = 0.15  # an aspect further than this from the design's is cut hard by `cover` (check.art_fit)
 # the layouts whose art is not the window the designs move (a saga's and a class's beside the text, a split's and
 # a battle's sideways): they render M15 whatever the design, and `check` says so
-M15_LAYOUTS = ("saga", "class", "split", "battle")
+M15_LAYOUTS = ("saga", "class", "split", "battle", "hint")
 DESIGNS_DIR = PKG / "designs"
 
 
@@ -919,6 +919,8 @@ def layout_of(card):
     badges and what they say of the other face; a battle is a transform front that is a Battle."""
     t = card.get("type_line") or ""
     layout = card.get("layout") or "normal"
+    if layout in ("split", "hint"):  # a hint is no Scryfall layout: render.render_hint makes its record
+        return layout
     if layout == "split":
         return "split"
     if layout == "adventure" and card.get("card_faces"):
@@ -1240,6 +1242,14 @@ def body_html(card, symbols, layout, flavor, pt_html, other_face=None, crown="",
         return (f'{PINLINES}{crown}{badge}{title(card)}<div class="art"></div>{typebar(card)}{LOYALTY_DEFS}'
                 f'<div class="pw-line"></div><div class="textbox rows{loyalty_rows(card)}" id="text">{text}</div>'
                 f'{loyalty_box(str(card.get("loyalty")))}')
+    if layout == "hint":  # card["hint"]: {"columns": [(heading, note, names)], "note": a line under them}
+        h = card["hint"]
+        cols = "".join(f'<div><h4>{esc(head)}<small>{esc(note)}</small></h4><ul>'
+                       + "".join(f"<li>{esc(smart(n))}</li>" for n in names) + "</ul></div>"
+                       for head, note, names in h["columns"])
+        foot = f'<p class="foot">{esc(smart(h["note"]))}</p>' if h.get("note") else ""
+        return (f'{PINLINES}{title(card)}<div class="art"></div>{typebar(card)}'
+                f'<div class="textbox" id="text"><div class="swap">{cols}</div>{foot}</div>')
     if layout in ("saga", "class"):
         return (f'{badge}{title(card)}<div class="art"></div><div class="textbox" id="text">{text}</div>'
                 f'{typebar(card)}{ghost}')

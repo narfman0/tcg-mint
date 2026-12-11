@@ -34,7 +34,7 @@ from .manifest import Manifest, frame_hash
 class Rendered:
     """What `render_cards` produced for one card in one theme."""
     name: str
-    number: int
+    number: int | str           # a hint's is "S01" (sets.Hint), so it never pairs with a card's back face
     theme: str
     out: str
     source: ArtSource
@@ -80,7 +80,7 @@ def render_cards(ws, names, *, set_path=None, styled=False, themes=("wizards",),
     st = sets.load(set_path) if set_path else sets.SetFile(code=ws.maker_code + "1")
     if design:
         st.design = design
-    names = list(names) or st.names()
+    names = list(names) or st.printed()
     if not names:
         raise MintError("give card names or a --set with cards")
     year = year or dt.date.today().strftime("%Y")
@@ -95,6 +95,13 @@ def render_cards(ws, names, *, set_path=None, styled=False, themes=("wizards",),
     results = []
     with Browser(dpi) as browser:
         for i, name in enumerate(names, 1):
+            if name in st.hints:
+                r = render_hint(ws, browser, st, name, cards, styled, out_dir, year, fhash, symbols, art,
+                                fonts_css, manifest, dpi, set_path)
+                results.append(r)
+                if on_rendered:
+                    on_rendered(r)
+                continue
             found = cards.find(name, *st.lookup(name))
             fs = faces(found)
             for card in (fs if back_faces else fs[:1]):
@@ -137,6 +144,43 @@ def render_one(ws, browser, st, card, i, styled, themes, out_dir, compare, year,
         manifest.save()
         yield r
 
+
+
+def hint_record(st, name, art_card):
+    """The record a hint renders from: what frame.build_html wants of a card, with the hint's columns
+    under "hint" and its colours those of the card whose picture it shows."""
+    h = st.hints[name]
+    side, main = st.hint_columns(name)
+    colours = art_card.get("color_identity") or art_card.get("colors") or []
+    return {"name": name, "type_line": h.type, "rarity": "common", "set": st.code.lower(), "lang": "en",
+            "artist": art_card.get("artist") or "", "collector_number": f"S{st.hint_number(name)}",
+            "colors": colours, "color_identity": colours, "mana_cost": "", "layout": "hint",
+            "hint": {"columns": [("Sideboard", h.sideboard_note, side), ("Main deck", h.main_note, main)],
+                     "note": h.note}}
+
+
+def render_hint(ws, browser, st, name, cards, styled, out_dir, year, fhash, symbols, art, fonts_css, manifest,
+                dpi, set_path):
+    """Render one hint card (sets.Hint) in the M15 frame: the picture of its art card, the art card's own
+    styled picture when styled, and the two columns in the text box. Filed as S01, S02, ... after the cards."""
+    src_name = st.source_of(name)
+    card = cards.find(src_name, *st.lookup(src_name))
+    entry = st.card(card)
+    style_hash = st.styled_hash(card, art=art) if styled else None
+    source = art.resolve(card, override=entry.art, style_hash=style_hash, design="m15")
+    art_filter = (entry.art_filter or st.art_filter) if styled and source.kind != "styled" else None
+    number = f"S{st.hint_number(name):02d}"
+    prefix = f"{st.code}-" if set_path else ""
+    base = f"{prefix}{number}_{slug(name)}{'.styled' if styled else ''}"
+    html = frame.build_html(
+        hint_record(st, name, card), symbols=symbols, art_url=source.url, fonts_css=fonts_css,
+        set_size=st.size, art_filter=art_filter, set_css=st.css, frame_vars=frame.frame_css(st.frame),
+        maker=ws.maker, year=year, design="m15")
+    out, sizes = stamp(base, out_dir, html, browser)
+    r = Rendered(name, number, "wizards", out, source, sizes, art_filter, [], "m15", False)
+    manifest.add(r, set_code=st.code if set_path else None, styled=styled, fhash=fhash, dpi=dpi)
+    manifest.save()
+    return r
 
 
 def contact_sheet(results, themes, out_dir):

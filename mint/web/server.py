@@ -461,7 +461,8 @@ def create_app(ws):
             raise HTTPException(400, f"there is already a set {code}")
         names = card_names(body)
         with S.lock:
-            path, st, _ = newset.create(ws, code, body.get("name") or code, names, style_name=body.get("style") or None)
+            path, st, _ = newset.create(ws, code, body.get("name") or code, names, style_name=body.get("style") or None,
+                                        sideboard=newset.parse_sideboard(body.get("decklist") or ""))
         submit_crops(S, st, st.names(), {}, origin="new set")  # the board fills in as each crop lands
         return set_detail(S, st)
 
@@ -848,7 +849,9 @@ def create_app(ws):
     def jobs_submit(body: dict):
         kind = body.get("kind")
         st = S.find_set(body["set"]) if body.get("set") else None
-        names = body.get("names") or (st.names() if st else [])
+        # a whole-set render, print run or export takes the set's hints too; the other jobs are about card art
+        whole = (st.printed() if kind in ("render", "printrun", "export") else st.names()) if st else []
+        names = body.get("names") or whole
         submit = {"render": submit_render, "enhance": submit_enhance, "restyle": submit_restyle, "themes": submit_themes,
                   "printrun": submit_printrun, "describe": submit_describe, "animate": submit_animate,
                   "crops": submit_crops, "export": submit_export,
@@ -1137,9 +1140,10 @@ def submit_printrun(S, st, names, body):
 
 def want_for(S, st, name):
     """The picture each of plain / styled should render with now, for the stale check."""
-    entry = st.card({"name": name})
+    src = st.source_of(name)  # a hint follows the picture of its art card
+    entry = st.card({"name": src})
     try:
-        card = S.cards().find(name, entry.printing)
+        card = S.cards().find(src, entry.printing)
     except MintError:
         return {}
     return renders.want_art(st, card, S.art, entry)

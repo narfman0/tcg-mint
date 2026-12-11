@@ -113,9 +113,10 @@ def state(directory, st, cards, art, name, *, mode="plain", manifest=None, fhash
     Cards; a name the card file does not know raises MintError. `manifest` and `fhash` are passed in
     when walking a whole set, so the file is read and the frame hashed once rather than per card."""
     entry = st.card({"name": name})
-    card = cards.find(name, *st.lookup(name))
+    src = st.source_of(name)  # a hint is stale when the picture of its art card moves on
+    card = cards.find(src, *st.lookup(src))
     fhash = fhash or frame_hash(st.css, frame.frame_css(st.frame))
-    want = want_art(st, card, art, entry)
+    want = want_art(st, card, art, st.card({"name": src}))
     every = for_card(directory, name, entry.render, manifest)
     for r in every:
         r["stale"] = stale(r, fhash, want)

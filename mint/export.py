@@ -352,7 +352,8 @@ def export_union(ws, parts, out_dir, *, styled=False, dpi=MAX_DPI, stock=DEFAULT
             if why:
                 log(f"warning: {name}: exporting a stale render ({why})")
             number = pick.get("number") or entry.number or slot + 1
-            rel = f"images/{stem}{number:03d} {safe(name)}.{ext}"
+            num = number if isinstance(number, str) else f"{number:03d}"  # a hint's is "S01"
+            rel = f"images/{stem}{num} {safe(name)}.{ext}"
             if under_dpi(pick, dpi):
                 log(f"warning: {name}: its render was made at {pick['dpi']} DPI and this export is {dpi} -- "
                     f"the card itself, frame and text, is being blown up. Re-render it, or drop --no-render")
@@ -478,7 +479,7 @@ def main(argv=None):
         loaded = [sets.load(s) for s in a.set]
         if a.names and len(loaded) > 1:
             sys.exit("naming cards picks them out of one set; with several --set the whole of each is ordered")
-        parts = [(st, list(a.names) or st.names()) for st in loaded]
+        parts = [(st, list(a.names) or st.printed()) for st in loaded]
         # a union is nobody's set, so it gets its own folder rather than squatting in the first one's
         out = a.out or ws.home / "out" / "-".join(st.code.lower() for st in loaded) / "mpc"
         export_union(ws, parts, out, styled=a.styled, dpi=a.dpi, stock=a.stock, foil=a.foil, card_back=a.back,

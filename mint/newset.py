@@ -3,11 +3,12 @@
     mint newset --code SAT --name "Satoru, ..." [--style neon] [--out sets/satoru.json] decklist.txt
 
 The decklist is `<count> <Card Name>` per line, mainboard first, then a blank
-line and the commander(s); anything from the first `#` header on is ignored
-(that is where Moxfield exports put sideboard/maybeboard sections). The
-commander becomes card 1 and the rest follow in list order. An existing set
+line and the commander(s); of the `#` sections after it only "# Sideboard"
+is read (the mtg repo's sync_decks writes Moxfield's sideboard there), the
+rest are ignored. The commander becomes card 1 and the rest follow in list
+order, then the sideboard, each marked `"board": "sideboard"`. An existing set
 file is updated in place: new cards are appended, numbers and per-card edits
-(flavor, subject, art) are kept.
+(flavor, subject, art) are kept, and each card's board follows the list.
 
 --style seeds the set's `style` block from a template in styles/ (see
 style.py) or one of the built-in recipes (`neon`, `ink`, `glass`); edit it
@@ -80,13 +81,26 @@ def parse_decklist(text, plain=False):
     return commanders + main
 
 
+def parse_sideboard(text):
+    """The card names under a "# Sideboard" heading, up to the next heading, in list order."""
+    out, inside = [], False
+    for line in text.splitlines():
+        if line.startswith("#"):
+            inside = line[1:].strip().lower().startswith("sideboard")
+            continue
+        m = re.match(r"(\d+)x?\s+(.+)", line.strip())
+        if inside and m:
+            out.append(m.group(2).strip())
+    return out
+
+
 def dedupe(names):
     """The names in order, each once (basic lands repeat in a decklist)."""
     seen = set()
     return [n for n in names if not (n in seen or seen.add(n))]
 
 
-def create(ws, code, name, names, style_name=None, out=None):
+def create(ws, code, name, names, style_name=None, out=None, sideboard=None):
     """Make or update a set file: new cards are appended after the existing ones with the
     next numbers; per-card edits and an existing style block are kept. A style template
     seeds the style block (and its .css) only when the set has none. Returns (path, set, added)."""
@@ -97,7 +111,7 @@ def create(ws, code, name, names, style_name=None, out=None):
     if style_name and st.style is None:
         t = style.read(ws, style_name)
         st.style, css, st.frame = t["style"], t["css"], t["frame"]
-    added = add_cards(st, names)
+    added = add_cards(st, names, sideboard)
     sets.save(out, st)
     css_fn = out.with_suffix(".css")
     if css and not css_fn.exists():
@@ -106,15 +120,24 @@ def create(ws, code, name, names, style_name=None, out=None):
     return out, st, added
 
 
-def add_cards(st, names):
-    """Append the names a set does not have yet, numbered after its highest; returns how many."""
+def add_cards(st, names, sideboard=None):
+    """Append the names the set lacks, numbered on from its last. With `sideboard` (a list, even
+    empty) those are appended too, and every card named gets its board from the list it is in --
+    a card in both is a main-deck card -- so a card moved on Moxfield moves here on the next run."""
     nxt = max((c.number or 0 for c in st.cards.values()), default=0) + 1
     added = 0
-    for n in dedupe(names):
+    main = dedupe(names)
+    side = [n for n in dedupe(sideboard or []) if n not in set(main)]
+    for n in main + side:
         if n not in st.cards:
             st.cards[n] = sets.CardEntry(number=nxt)
             nxt += 1
             added += 1
+    if sideboard is not None:
+        for n in main:
+            st.cards[n].board = None
+        for n in side:
+            st.cards[n].board = "sideboard"
     st.size = len(st.cards)
     return added
 
@@ -128,11 +151,14 @@ def main(argv=None):
     ap.add_argument("--out", help="set file (default sets/<code lowercased>.json)")
     a = ap.parse_args(argv)
     try:
-        out, st, added = create(workspace.default(), a.code, a.name, read_decklist(a.decklist),
-                                style_name=a.style, out=a.out)
+        text = open(a.decklist).read()
+        out, st, added = create(workspace.default(), a.code, a.name, parse_decklist(text),
+                                style_name=a.style, out=a.out, sideboard=parse_sideboard(text))
     except MintError as e:
         raise SystemExit(str(e)) from None
-    print(f"{out}: {len(st.cards)} cards ({added} new)" + (f", style {st.style.name}" if st.style else ""))
+    side = len(st.board("sideboard"))
+    print(f"{out}: {len(st.cards)} cards ({added} new)" + (f", {side} in the sideboard" if side else "")
+          + (f", style {st.style.name}" if st.style else ""))
 
 
 if __name__ == "__main__":

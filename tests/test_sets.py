@@ -338,3 +338,38 @@ def test_generation_size_follows_the_design_unless_spelled():
     mr = full.motion_recipe(alpha)
     assert mr["width"] < mr["height"] and mr["width"] % 32 == 0 and mr["height"] % 32 == 0
     assert (m15.motion_recipe(alpha)["width"], m15.motion_recipe(alpha)["height"]) == (832, 576)
+
+
+# --- the sideboard and hint cards ------------------------------------------------------------
+def _deck(**hint):
+    return {"code": "KIN", "cards": {"Kinnan": {"number": 1}, "Mulldrifter": {"number": 2},
+                                     "Harmonize": {"number": 3},
+                                     "Seedborn Muse": {"number": 4, "board": "sideboard"},
+                                     "Basalt Monolith": {"number": 5, "board": "sideboard"}},
+            "hints": {"Swaps": {"main": ["Mulldrifter", "Harmonize"], **hint}}}
+
+
+def test_hint_columns_default_to_the_sideboard_and_sort():
+    st = sets.from_dict(_deck())
+    assert st.hint_columns("Swaps") == (["Basalt Monolith", "Seedborn Muse"], ["Harmonize", "Mulldrifter"])
+    assert st.printed() == st.names() + ["Swaps"]
+    assert st.hint_number("Swaps") == 1 and st.source_of("Swaps") == "Kinnan" and st.source_of("Harmonize") == "Harmonize"
+    d = st.to_dict()
+    assert d["hints"] == {"Swaps": {"main": ["Mulldrifter", "Harmonize"]}}  # defaults stay out of the file
+    assert sets.from_dict(d).to_dict() == d
+
+
+@pytest.mark.parametrize("hint, msg", [
+    ({"main": ["Seedborn Muse"]}, "not a main-deck card"),
+    ({"sideboard": ["Harmonize"]}, "not a sideboard card"),
+    ({"art": "Nobody"}, "not a card in the set"),
+    ({"colour": "x"}, "unknown key"),
+])
+def test_hint_refuses_what_the_set_does_not_hold(hint, msg):
+    with pytest.raises(SetError, match=msg):
+        sets.from_dict(_deck(**hint))
+
+
+def test_board_is_sideboard_or_nothing():
+    with pytest.raises(SetError, match="board must be"):
+        sets.from_dict({"code": "X", "cards": {"A": {"board": "maybe"}}})

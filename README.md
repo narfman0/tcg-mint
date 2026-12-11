@@ -118,6 +118,21 @@ kind of entry; `sets/` and `styles/` are yours and git ignores both):
   several (`mint cards --kind default_cards`); without it the newest
   non-crossover printing is used.
 - `subject`, `base` and `seed` steer `mint restyle` for that card (below).
+- `board: "sideboard"` marks a card kept with the deck to swap in, as Moxfield's
+  sideboard does; `mint newset` sets it from a decklist's `# Sideboard` section
+  (the mtg repo's `sync_decks.py` writes one). It renders and prints like any card.
+- A `hints` block holds cards that are not Magic cards: a note kept in the deck
+  box saying which sideboard cards swap with which main-deck ones. Each hint
+  prints the sideboard and its `main` list in two alphabetical columns, headed
+  *more powerful* and *less powerful* (`sideboard_note`, `main_note`), with its
+  `type` line, a `note` under the columns, and a strip of `art` (a card of the
+  set; the commander by default). Hints number S1, S2, … after the cards, and
+  render, print and export with the set:
+
+  ```json
+  "hints": {"Kinnan's Sideboard": {"main": ["Mulldrifter", "Harmonize"],
+            "type": "Hint — Bracket 2 ⇄ Bracket 4", "note": "All 18 in: Bracket 4."}}
+  ```
 - `art_filter` (set-wide or per card) is a CSS filter applied with
   `--styled` — the set's "flair" variant next to the faithful one.
 - In the style block, `color_match` (0–1) moves a finished restyle's
