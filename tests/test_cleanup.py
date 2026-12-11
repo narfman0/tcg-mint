@@ -189,3 +189,12 @@ def test_grouped_totals_and_the_cli(ws, capsys):
     assert "Nothing to remove" not in printed
     assert sorted(p.name for p in out.glob("*.png")) == [  # listing removes nothing
         "TST-001_Alpha-newest.png", "TST-001_Alpha-old.png", "stray.png"]
+
+
+def test_an_empty_art_directory_nothing_refers_to_is_offered(ws):
+    """An emptied variant directory has no file to stand for it; it is still one item, by its own path."""
+    a_set(ws)
+    (ws.art / "22222222-0000-0000-0000-000000000000").mkdir(parents=True)
+    by = ids_by_group(cleanup.candidates(ws))
+    (item,) = by["art-unreferenced"]
+    assert item.files == [] and item.what == "22222222-0000-0000-0000-000000000000"

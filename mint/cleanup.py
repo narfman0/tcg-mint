@@ -81,7 +81,12 @@ class Item:
         """The file this stands for, digested. Deliberately not salted by the group: a file that two
         reasons could claim has one id, so `candidates` offers it once and a selection of it is
         unambiguous."""
-        key = str(self.files[0]) if self.files else f"{self.manifest.path}|{self.entry}"
+        if self.files:
+            key = str(self.files[0])
+        elif self.directory is not None:  # an emptied variant directory: nothing in it but itself
+            key = str(self.directory)
+        else:
+            key = f"{self.manifest.path}|{self.entry}"
         return hashlib.sha1(key.encode()).hexdigest()[:12]
 
     def age_days(self, now=None):
