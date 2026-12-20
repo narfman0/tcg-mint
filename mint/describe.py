@@ -20,7 +20,8 @@ place becomes every subject-less card's picture.
 
 Two describers, picked in mint.toml (`describer`), both plain HTTP:
 
-    claude   the Anthropic Messages API; ANTHROPIC_API_KEY in the environment,
+    claude   the Anthropic Messages API; ANTHROPIC_API_KEY in the environment
+             (ANTHROPIC_BASE_URL points it at a gateway such as LiteLLM),
              `describe_model` (default claude-sonnet-5). The default.
     ollama   a local Ollama with a vision model (`describe_model`, e.g.
              qwen2.5vl or llava) at `ollama_url` (default http://127.0.0.1:11434).
@@ -76,6 +77,8 @@ class Describer:
         self.model = model or DEFAULT_MODEL[kind]
         self.key = key if key is not None else os.environ.get("ANTHROPIC_API_KEY", "")
         self.url = (url or "http://127.0.0.1:11434").rstrip("/")
+        # A gateway that speaks the Messages API (e.g. LiteLLM) can stand in for Anthropic.
+        self.anthropic_url = (os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com").rstrip("/")
 
     @classmethod
     def from_workspace(cls, ws):
@@ -121,7 +124,7 @@ class Describer:
             body = {"model": self.model, "max_tokens": 600, "messages": [{"role": "user", "content": [
                 {"type": "image", "source": {"type": "base64", "media_type": mime_type, "data": base64.b64encode(data).decode()}},
                 {"type": "text", "text": text}]}]}
-            req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=json.dumps(body).encode(), headers={
+            req = urllib.request.Request(self.anthropic_url + "/v1/messages", data=json.dumps(body).encode(), headers={
                 "Content-Type": "application/json", "x-api-key": self.key, "anthropic-version": "2023-06-01"})
             r = self._send(req)
             return "".join(b.get("text", "") for b in r.get("content", []))
@@ -139,7 +142,7 @@ class Describer:
             detail = e.read().decode(errors="replace")[:300]
             raise MintError(f"the {self.kind} describer answered {e.code}: {detail}") from None
         except (urllib.error.URLError, TimeoutError) as e:
-            where = self.url if self.kind == "ollama" else "api.anthropic.com"
+            where = self.url if self.kind == "ollama" else self.anthropic_url
             raise MintError(f"no {self.kind} describer at {where}: {e}") from None
 
 
